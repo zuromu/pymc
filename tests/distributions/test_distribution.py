@@ -67,6 +67,23 @@ class TestBugfixes:
         assert isinstance(actual_a, np.ndarray)
         assert actual_a.shape == (X.shape[0],)
 
+    def test_unexpected_dist_kwargs_raise(self):
+        # A misspelled or unknown keyword used to be silently dropped by the RV Op
+        # https://github.com/pymc-devs/pymc/issues/8607
+        with pytest.raises(TypeError, match="Unexpected keyword argument\\(s\\) 'sd'"):
+            Normal.dist(mu=0, sd=10)
+
+        with pytest.raises(TypeError, match="Unexpected keyword argument\\(s\\) 'bogus'"):
+            Normal.dist(mu=0, bogus=10)
+
+        with pm.Model(), pytest.raises(TypeError, match="'sd'"):
+            Normal("x", mu=0, sd=10)
+
+        # Keyword arguments the RV Op does accept keep working
+        rv = Normal.dist(mu=0, size=3, dtype="float32")
+        assert rv.dtype == "float32"
+        assert rv.type.shape == (3,)
+
     def test_issue_4499(self):
         # Test for bug in Uniform and DiscreteUniform logp when setting check_bounds = False
         # https://github.com/pymc-devs/pymc/issues/4499

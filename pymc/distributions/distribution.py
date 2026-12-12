@@ -13,6 +13,7 @@
 #   limitations under the License.
 import contextvars
 import functools
+import inspect
 import re
 import sys
 import types
@@ -468,6 +469,41 @@ def _call_rv_op(rv_op, *args, **kwargs) -> tuple[TensorVariable, TensorVariable]
     return next_rng, rv
 
 
+@functools.cache
+def _accepted_rv_op_kwargs(rv_op_type) -> frozenset[str]:
+    # Subclasses such as NormalRV override __call__ with the distribution
+    # parameters, while the generic kwargs (size, dtype, rng, ...) are handled by
+    # RandomVariable.__call__, so collect the named parameters of the whole MRO.
+    accepted = set()
+    for klass in rv_op_type.__mro__:
+        call = klass.__dict__.get("__call__")
+        if call is None:
+            continue
+        for name, parameter in inspect.signature(call).parameters.items():
+            if parameter.kind in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY):
+                accepted.add(name)
+    accepted.discard("self")
+    return frozenset(accepted)
+
+
+def _check_unexpected_rv_op_kwargs(distribution_cls, kwargs) -> None:
+    """Reject keyword arguments that the RV Op would silently ignore.
+
+    ``RandomVariable.__call__`` accepts ``**kwargs`` for backwards compatibility
+    but only uses a handful of them. Anything else (a misspelled parameter such as
+    ``sd`` instead of ``sigma``, or an unknown name) would be dropped without a
+    warning, so the distribution silently falls back to its defaults.
+    """
+    accepted = _accepted_rv_op_kwargs(type(distribution_cls.rv_op))
+    unexpected = sorted(set(kwargs) - accepted)
+    if unexpected:
+        raise TypeError(
+            f"Unexpected keyword argument(s) {', '.join(map(repr, unexpected))} "
+            f"for {distribution_cls.__name__}.dist(). "
+            f"Accepted keyword arguments are: {', '.join(sorted(accepted))}."
+        )
+
+
 class Distribution(metaclass=DistributionMeta):
     """Statistical distribution."""
 
@@ -643,6 +679,9 @@ class Distribution(metaclass=DistributionMeta):
             raise ValueError(
                 f"Passing both `shape` ({shape}) and `size` ({size}) is not supported!"
             )
+
+        if isinstance(cls.rv_op, RandomVariable):
+            _check_unexpected_rv_op_kwargs(cls, kwargs)
 
         shape = convert_shape(shape)
         size = convert_size(size)
