@@ -30,7 +30,6 @@ import numpy as np
 import xarray
 
 from pytensor.graph import ancestors
-from pytensor.tensor.sharedvar import SharedVariable
 from rich.progress import Console
 from rich.theme import Theme
 from xarray import Dataset, DataTree
@@ -162,10 +161,11 @@ def find_constants(model: BaseModel) -> dict[str, Var]:
         if var in observed_data:
             continue
 
-        if isinstance(var, SharedVariable):
-            var_value = var.get_value()
-        else:
-            var_value = var.data
+        try:
+            var_value = extract_obs_data(var)
+        except TypeError:
+            warnings.warn(f"Could not extract data from symbolic data variable {var}")
+            continue
         constant_data[var.name] = var_value
 
     return constant_data

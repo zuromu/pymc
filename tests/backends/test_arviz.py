@@ -15,6 +15,7 @@ import re
 import warnings
 
 import numpy as np
+import pytensor.tensor as pt
 import pytest
 import xarray
 
@@ -481,6 +482,18 @@ class TestDataPyMC:
         assert inference_data.log_likelihood["obs"].shape == (2, 100, 3)
         # test that scalars are dimensionless in constant_data (issue #6755)
         assert inference_data.constant_data["beta_sigma"].ndim == 0
+
+    def test_constant_data_symbolic_intervention(self):
+        """A symbolic do-intervention is constant data instead of a crash (issue #8754)."""
+        with pm.Model() as model:
+            x = pm.Normal("x")
+            pm.Normal("y", x)
+
+        do_model = pm.do(model, {"x": pt.exp(pt.zeros(()))})
+        constant_data = find_constants(do_model)
+
+        assert set(constant_data) == {"x"}
+        np.testing.assert_array_equal(constant_data["x"], np.array(1.0))
 
     @pytest.mark.parametrize("constant_in_generative_graph", [True, False])
     def test_observed_data_not_constant(self, constant_in_generative_graph):
