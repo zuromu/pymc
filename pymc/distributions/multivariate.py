@@ -542,6 +542,10 @@ class Dirichlet(SimplexContinuous):
     @classmethod
     def dist(cls, a, **kwargs):
         a = pt.as_tensor_variable(a)
+        # Ensure a has at least 1 dimension so that PyTensor's _supp_shape_from_params
+        # can correctly infer the shape. A scalar a (0-d) is treated as a 1-category Dirichlet.
+        if a.ndim == 0:
+            a = a.dimshuffle("x")  # add a dimension at the front
         # mean = a / pt.sum(a)
         # mode = pt.switch(pt.all(a > 1), (a - 1) / pt.sum(a - 1), np.nan)
 
